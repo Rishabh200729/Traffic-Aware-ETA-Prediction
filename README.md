@@ -12,6 +12,8 @@ End-to-end deep learning system that predicts Estimated Time of Arrival (ETA) us
 * ⚖️ Multi-segment Routing: /predict_route returns ETA for full route across multiple segments
 * 🛠️ Route Simulation Support: /simulate_trip_eta predicts ETA from real sensor IDs using sensor_speed_map
 * 📊 W&B Integration: Track MAE, RMSE, and prediction curves live
+* 🤖 Gemini AI Layer: Adds grounded route explanations and live 325-sensor network briefings using Google Gemini
+* 🔒 Grounded AI Responses: Gemini receives verified route/network telemetry and returns structured, sensor-cited summaries
 
 ---
 
@@ -37,6 +39,29 @@ To keep the repository lightweight and under GitHub file size limits, large data
   - `data/distances_bay_2017.csv`: Pairwise directed road network distances in meters (included in repo).
 * **Generating Training Data**:
   - Run `python src/data/make_windows.py` to generate `data/lstm_dataset.npz` locally.
+
+### Gemini AI Configuration
+
+The AI layer uses Google Gemini for natural-language route explanations and network briefings. Configure a Gemini API key and model in the environment or in a local `.env` file:
+
+```bash
+copy .env.example .env
+```
+
+Set these values in `.env`:
+
+```dotenv
+GEMINI_API_KEY=your_gemini_api_key
+GEMINI_MODEL=gemini-flash-lite-latest
+```
+
+`gemini-flash-lite-latest` is the default model. Without `GEMINI_API_KEY`, AI briefing endpoints return HTTP `503`; the predictive ETA endpoints remain available.
+
+The AI responses are grounded in project telemetry instead of being generated from free-form prompts alone:
+
+* Route explanations combine origin/destination sensor data, shortest and fastest routes, step-clock traffic, ETA differences, and verified bottleneck sensors.
+* Network briefings summarize the 325-sensor live snapshot, including congestion hotspots and predicted-versus-observed speed changes.
+* Results are cached in memory and may be bypassed with `force_refresh=true`.
 
 ### 3. Data Inspection
 
@@ -98,6 +123,23 @@ uvicorn src.api.app:app --reload --reload-dir src
 * `/predict` for single sensor
 * `/predict_route` for multi-segment input
 * `/simulate_trip_eta` for sensor ID-based routing
+* `/route/compare` compares the shortest-distance and fastest predicted routes
+* `/ai/explain-route` generates a Gemini-grounded explanation for a route
+* `/ai/network-briefing` generates a Gemini-grounded briefing for the full network
+
+Example route explanation request:
+
+```bash
+curl -X POST "http://localhost:8000/ai/explain-route" ^
+  -H "Content-Type: application/json" ^
+  -d "{\"origin_id\":\"400001\",\"destination_id\":\"400002\",\"step\":100,\"force_refresh\":false}"
+```
+
+Example network briefing request:
+
+```bash
+curl "http://localhost:8000/ai/network-briefing?step=100&force_refresh=false"
+```
 
 #### Example:
 
@@ -136,7 +178,7 @@ CMD ["uvicorn", "src.api.app:app", "--host", "0.0.0.0", "--port", "8000"]
 
 ```bash
 docker build -t eta-api .
-docker run -p 8000:8000 eta-api
+docker run --env-file .env -p 8000:8000 eta-api
 ```
 
 ---
